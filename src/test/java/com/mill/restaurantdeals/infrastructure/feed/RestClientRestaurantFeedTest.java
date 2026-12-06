@@ -2,6 +2,8 @@ package com.mill.restaurantdeals.infrastructure.feed;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.mill.restaurantdeals.api.RestaurantDealsController;
+import com.mill.restaurantdeals.application.RestaurantDealsService;
 import com.mill.restaurantdeals.application.feed.RestaurantFeedInvalidException;
 import com.mill.restaurantdeals.application.feed.RestaurantFeedUnavailableException;
 import com.mill.restaurantdeals.domain.Restaurant;
@@ -17,7 +19,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.RestClient;
 
 import java.io.ByteArrayInputStream;
@@ -30,11 +35,16 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class RestClientRestaurantFeedTest {
     private static final URI FEED_URL = URI.create("https://feed.example/restaurant-deals.json");
@@ -205,6 +215,28 @@ class RestClientRestaurantFeedTest {
         assertThatThrownBy(feed::fetchRestaurants)
                 .isInstanceOf(RestaurantFeedInvalidException.class)
                 .hasMessage("Restaurant feed is missing required field " + expectedField);
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"3:00pm, 15:00, 6, 1", "6:00pm, 18:00, 9, 1", "9:00pm, 21:00, 4, 0"})
+    void returnsTheSameSavedFeedDealsInBothTimeFormats(
+            String time12Hour, String time24Hour, int expectedCount, int expectedVrindavanCount) throws Exception {
+        server.expect(ExpectedCount.twice(), requestTo(FEED_URL))
+                .andRespond(withSuccess(
+                        new ClassPathResource("fixtures/restaurant-feed.json"), MediaType.APPLICATION_JSON));
+        var mvc = MockMvcBuilders.standaloneSetup(new RestaurantDealsController(new RestaurantDealsService(feed)))
+                .build();
+
+        String expectedResponse = mvc.perform(get("/deals").param("timeOfDay", time24Hour))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deals", hasSize(expectedCount)))
+                .andExpect(jsonPath("$.deals[?(@.restaurantName == 'Vrindavan')]", hasSize(expectedVrindavanCount)))
+                .andReturn().getResponse().getContentAsString();
+
+        mvc.perform(get("/deals").param("timeOfDay", time12Hour))
+                .andExpect(status().isOk())
+                .andExpect(content().json(expectedResponse, JsonCompareMode.STRICT));
         server.verify();
     }
 
