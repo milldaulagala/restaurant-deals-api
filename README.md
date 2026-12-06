@@ -37,6 +37,30 @@ curl -i 'http://localhost:8080/deals/peak'
 
 The running application uses the live challenge data feed. The automated tests use a saved snapshot, so live results can differ from the examples below.
 
+## Technologies used
+
+| Technology | Role |
+| --- | --- |
+| Java 25 | Application code, records for data models, and `java.time` for deal availability and peak calculations. |
+| Spring Boot 3.5.16 and Spring MVC | Application configuration, HTTP endpoints, and exception handling. |
+| Maven | Dependency management, compilation, testing, and packaging. |
+| Spring `RestClient` and JDK `HttpClient` | Synchronous requests to the challenge feed. The JDK client provides the underlying HTTP transport. |
+| Jackson | Reads the upstream JSON into Java records and serialises the API responses. |
+| JUnit 5, AssertJ and Spring Test | Test the calculator and API. `MockMvc` exercises the endpoints, and `MockRestServiceServer` supplies saved feed responses offline. |
+
+### Why RestClient?
+
+Both endpoints need one JSON response from the feed before they can calculate a
+result. A synchronous client fits this Spring MVC request flow. With
+`RestClient`, the adapter can express the GET request and HTTP status handling
+in one fluent call.
+
+`RestTemplate` also supports synchronous calls. For this new adapter,
+`RestClient` gives us the fluent API and works with the same underlying HTTP
+transport. `WebClient` is a good fit for reactive or streaming workflows.
+This API reads a complete JSON document before processing it.
+[Spring HTTP client options](https://docs.spring.io/spring-framework/reference/6.2/integration/rest-clients.html)
+
 ## Task 1 contract
 
 `GET /deals` takes one required query parameter, `timeOfDay`. It accepts
