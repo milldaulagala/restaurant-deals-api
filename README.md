@@ -183,10 +183,29 @@ below it. The `&&` operator requires both checks to be true.
 
 If separate windows tie, the method returns the earliest start.
 
-`findFirstMinuteBelowPeak()` walks forward until the count drops. Here the count
-drops to one at `20:00`, so the peak window is `17:00` to `20:00`, with the end
-excluded.
+### How the peak ends
 
-The minute before `00:00` is `23:59`. If the count is at its maximum on both
-sides of midnight, the same peak window continues into the next day. If the
-count stays at a positive maximum all day, the peak is `00:00` to `24:00`.
+Once the start is known, `findFirstMinuteBelowPeak()` checks the next
+minute and keeps going while the count still equals the maximum. In this
+example, two deals are still active at `19:59`. At `20:00`, Deal B has
+ended and the count drops to one, so the method returns `20:00`. That is
+the first minute outside the peak, which is why the API returns
+`17:00`–`20:00` with an exclusive end.
+
+### What happens at midnight?
+
+`nextMinute()` moves from `23:59` (array index `1439`) to `00:00`
+(index `0`). For example, suppose the peak starts at `23:30` and the
+count stays at the maximum until `00:59`. The scan continues past
+midnight and stops when the count drops at `01:00`. The API returns
+`23:30`–`01:00`, with the end on the next day.
+
+If every minute has the same positive count, there is no minute where the
+count rises to the maximum. The calculator recognises this before running
+the end scan and returns `00:00`–`24:00`. Here `24:00` marks the end of
+the full day.
+
+## Task 3 database schema
+
+The Task 3 database schema is documented in [`README-task-3.md`](README-task-3.md).
+It includes the DynamoDB table diagram, keys, access patterns and example items.
