@@ -240,6 +240,23 @@ class RestClientRestaurantFeedTest {
         server.verify();
     }
 
+    @Test
+    void returnsThePeakTimeFromTheSavedFeed() throws Exception {
+        server.expect(requestTo(FEED_URL))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        new ClassPathResource("fixtures/restaurant-feed.json"), MediaType.APPLICATION_JSON));
+        var mvc = MockMvcBuilders.standaloneSetup(new RestaurantDealsController(new RestaurantDealsService(feed)))
+                .build();
+
+        mvc.perform(get("/deals/peak"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"peakTimeStart":"17:00","peakTimeEnd":"21:00"}
+                        """, JsonCompareMode.STRICT));
+        server.verify();
+    }
+
     private static Restaurant findRestaurant(List<Restaurant> restaurants, String name) {
         return restaurants.stream()
                 .filter(restaurant -> restaurant.name().equals(name))

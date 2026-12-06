@@ -2,6 +2,7 @@ package com.mill.restaurantdeals.api;
 
 import com.mill.restaurantdeals.api.dto.DealResponse;
 import com.mill.restaurantdeals.api.dto.DealsResponse;
+import com.mill.restaurantdeals.api.dto.PeakTimeResponse;
 import com.mill.restaurantdeals.application.RestaurantDealsService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -35,6 +36,13 @@ public class RestaurantDealsController {
         return new DealsResponse(dealsService.findDealsAt(time).stream()
                 .map(match -> DealResponse.from(match.restaurant(), match.deal()))
                 .toList());
+    }
+
+    @GetMapping("/deals/peak")
+    public PeakTimeResponse findPeakTime() {
+        return dealsService.findPeakTime()
+                .map(PeakTimeResponse::from)
+                .orElseGet(PeakTimeResponse::empty);
     }
 
     private static LocalTime parseRequestTime(String timeOfDay) {

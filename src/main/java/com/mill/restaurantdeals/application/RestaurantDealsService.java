@@ -4,6 +4,8 @@ import com.mill.restaurantdeals.application.feed.RestaurantFeed;
 import com.mill.restaurantdeals.application.feed.RestaurantFeedInvalidException;
 import com.mill.restaurantdeals.domain.AvailabilityWindow;
 import com.mill.restaurantdeals.domain.Deal;
+import com.mill.restaurantdeals.domain.PeakTimeCalculator;
+import com.mill.restaurantdeals.domain.PeakTimeCalculator.PeakWindow;
 import com.mill.restaurantdeals.domain.Restaurant;
 import org.springframework.stereotype.Service;
 
@@ -14,6 +16,7 @@ import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 @Service
@@ -34,6 +37,13 @@ public class RestaurantDealsService {
         return availableDeals()
                 .filter(match -> match.window().contains(time))
                 .toList();
+    }
+
+    public Optional<PeakWindow> findPeakTime() {
+        List<AvailabilityWindow> windows = availableDeals()
+                .map(AvailableDeal::window)
+                .toList();
+        return PeakTimeCalculator.calculate(windows);
     }
 
     private Stream<AvailableDeal> availableDeals() {

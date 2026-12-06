@@ -27,11 +27,12 @@ mvn spring-boot:run
 
 Use `mvn test` to run the test suite on its own. The application starts at `http://localhost:8080`.
 
-From a second terminal, try the same time in both supported formats.
+From a second terminal, try both endpoints.
 
 ```sh
 curl -i 'http://localhost:8080/deals?timeOfDay=15:00'
 curl -i 'http://localhost:8080/deals?timeOfDay=3:00pm'
+curl -i 'http://localhost:8080/deals/peak'
 ```
 
 The running application uses the live challenge data feed. The automated tests use a saved snapshot, so live results can differ from the examples below.
@@ -45,9 +46,9 @@ the same deals.
 
 A valid request returns `200 OK` with a JSON object containing a `deals` array. Each match includes `restaurantObjectId`, `restaurantName`, `restaurantAddress1`, `restaurantSuburb`, `restaurantOpen`, `restaurantClose`, `dealObjectId`, `discount`, `dineIn`, `lightning` and `qtyLeft` as strings. With no matches the response is `{"deals":[]}`. Missing or invalid request times return `400 Bad Request`.
 
-The endpoint returns `502 Bad Gateway` with code `INVALID_UPSTREAM_FEED` if
+Both endpoints return `502 Bad Gateway` with code `INVALID_UPSTREAM_FEED` if
 the feed responds with invalid data, such as malformed JSON or a missing required
-field. If the feed cannot be fetched successfully, the endpoint returns
+field. If the feed cannot be fetched successfully, both endpoints return
 `503 Service Unavailable`.
 
 ### Availability assumptions
@@ -73,3 +74,95 @@ both time formats.
 | `3:00pm` | `15:00` | 6 |
 | `6:00pm` | `18:00` | 9 |
 | `9:00pm` | `21:00` | 4 |
+
+## Task 2 contract
+
+`GET /deals/peak` takes no parameters and returns the window with the most available
+deals. It uses the same availability rules as Task 1.
+
+With the saved snapshot, 9 deals are active during the peak:
+
+```json
+{
+  "peakTimeStart": "17:00",
+  "peakTimeEnd": "21:00"
+}
+```
+
+The start is inclusive and the end is exclusive. Adjacent intervals with the same
+maximum count form one window, including across midnight. If separate windows
+tie, the earliest start time wins. An end earlier than the start falls on the next
+day. A full-day window is `00:00` to `24:00`. If no deals are available,
+both fields are `null` with a `200 OK` response. Task 2 uses the same feed error
+responses as Task 1.
+
+### How the peak calculator works
+
+Suppose Deal A is available from `15:00` to `21:00` and Deal B is available from
+`17:00` to `20:00`.
+
+| Time | Change in `dealChanges` | Active deals after the change |
+| --- | ---: | ---: |
+| `15:00` | +1 | 1 |
+| `17:00` | +1 | **2** |
+| `20:00` | −1 | 1 |
+| `21:00` | −1 | 0 |
+
+1. `recordDealChanges()` adds one at each deal's start and subtracts one at its
+   end. Between those times, the deal continues to count toward the running total.
+2. `countActiveDeals()` walks through the day minute by minute and keeps a running
+   total. The count stays at two from `17:00` through `19:59`.
+3. `calculate()` takes the highest count. If the maximum is zero, there is no
+   peak window.
+
+### What the array contains
+
+`activeDealsByMinute` has 1,440 entries. Each index is the number of minutes
+since midnight, and each value is the number of deals active at that minute.
+
+| Array indices (inclusive) | Times covered | Active deals at each index |
+| --- | --- | ---: |
+| `0`–`899` | `00:00`–`14:59` | 0 |
+| `900`–`1019` | `15:00`–`16:59` | 1 |
+| `1020`–`1199` | `17:00`–`19:59` | **2** |
+| `1200`–`1259` | `20:00`–`20:59` | 1 |
+| `1260`–`1439` | `21:00`–`23:59` | 0 |
+
+```text
+Index:   1018   1019   1020   1021   ...    1198   1199   1200   1201
+Time:   16:58  16:59  17:00  17:01   ...   19:58  19:59  20:00  20:01
+Value:    1      1      2      2     ...     2      2      1      1
+                        ↑                                  ↑
+                   Peak starts                         Peak ends
+```
+
+At the start of the peak, the array goes from `activeDealsByMinute[1019] = 1` to
+`activeDealsByMinute[1020] = 2`.
+At the end, it goes from
+`activeDealsByMinute[1199] = 2` to `activeDealsByMinute[1200] = 1`.
+The calculator
+returns `PeakWindow(1020, 1200)`, which the API formats as `17:00` to `20:00`.
+
+`findEarliestPeakWindow()` checks for the start of a peak with this condition.
+
+```java
+if (currentCount == peakCount && previousCount < peakCount)
+```
+
+The current minute must be at the maximum, and the previous minute must be
+below it. The `&&` operator requires both checks to be true.
+
+| Time | Previous count | Current count | Condition when `peakCount = 2` |
+| --- | ---: | ---: | --- |
+| `17:00` | 1 | 2 | **True.** The peak starts here. |
+| `17:01` | 2 | 2 | **False.** The peak is already in progress. |
+
+If separate windows tie, the method returns the earliest start.
+
+`findFirstMinuteBelowPeak()` walks forward until the count drops. Here the count
+drops to one at `20:00`, so the peak window is `17:00` to `20:00`, with the end
+excluded.
+
+The minute before `00:00` is `23:59`. If the count is at its maximum on both
+sides of midnight, the same peak window continues into the next day. If the
+count stays at a positive maximum all day, the peak is `00:00` to `24:00`.

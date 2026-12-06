@@ -82,7 +82,7 @@ class RestaurantDealsControllerTest {
             "3:00pm, , 15:00, 20:59, 21:00",
             ", 10:00pm, 18:00, 21:59, 22:00"
     })
-    void fillsInEitherMissingDealTime(
+    void fillsInEitherMissingDealTimeForBothEndpoints(
             String dealStart, String dealEnd, String start, String lastMinute, String end) throws Exception {
         mvc = mvcWith(() -> List.of(restaurant("6:00pm", "9:00pm",
                 deal("partial-hours", "4", dealStart, dealEnd))));
@@ -96,6 +96,10 @@ class RestaurantDealsControllerTest {
         mvc.perform(get("/deals").param("timeOfDay", end))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.deals").isEmpty());
+        mvc.perform(get("/deals/peak"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.peakTimeStart").value(start))
+                .andExpect(jsonPath("$.peakTimeEnd").value(end));
     }
 
     @ParameterizedTest
@@ -126,6 +130,10 @@ class RestaurantDealsControllerTest {
         mvc.perform(get("/deals").param("timeOfDay", "01:00"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.deals").isEmpty());
+        mvc.perform(get("/deals/peak"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.peakTimeStart").value("23:30"))
+                .andExpect(jsonPath("$.peakTimeEnd").value("01:00"));
     }
 
     @ParameterizedTest
@@ -180,6 +188,59 @@ class RestaurantDealsControllerTest {
                         {"code":"INVALID_UPSTREAM_FEED",
                          "message":"The restaurant deal feed contains invalid data."}
                         """, JsonCompareMode.STRICT));
+        mvc.perform(get("/deals/peak"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("INVALID_UPSTREAM_FEED"));
+    }
+
+    @Test
+    void returnsThePeakWithoutParametersAndIgnoresSoldOutDeals() throws Exception {
+        mvc = mvcWith(() -> List.of(restaurant("6:00pm", "9:00pm",
+                deal("sold-out", "0", "12:00pm", "8:00pm"),
+                deal("early", "3", "5:00pm", "8:00pm"),
+                deal("standard", "2", null, null))));
+
+        mvc.perform(get("/deals/peak"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"peakTimeStart":"18:00","peakTimeEnd":"20:00"}
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void returnsNullTimesWhenThereAreNoAvailableDeals() throws Exception {
+        mvc = mvcWith(() -> List.of(restaurant("6:00pm", "9:00pm",
+                deal("sold-out", "0", null, null))));
+
+        mvc.perform(get("/deals/peak"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"peakTimeStart":null,"peakTimeEnd":null}
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void formatsAFullDayPeakWithAnEndOf24Hours() throws Exception {
+        mvc = mvcWith(() -> List.of(restaurant("6:00pm", "9:00pm",
+                deal("morning", "1", "12:00am", "12:00pm"),
+                deal("afternoon", "1", "12:00pm", "12:00am"))));
+
+        mvc.perform(get("/deals/peak"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"peakTimeStart":"00:00","peakTimeEnd":"24:00"}
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void returnsServiceUnavailableForThePeakWhenTheFeedFails() throws Exception {
+        mvc = mvcWith(() -> {
+            throw new RestaurantFeedUnavailableException("Upstream failure");
+        });
+
+        mvc.perform(get("/deals/peak"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("Restaurant deal data is temporarily unavailable"));
     }
 
     private static Restaurant restaurant(String open, String close, Deal... deals) {
